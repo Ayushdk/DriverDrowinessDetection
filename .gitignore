@@ -1,0 +1,90 @@
+# Python virtual environments
+venv/
+.venv/
+ENV/
+env/
+\.env/
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+*.egg
+*.whl
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.coverage
+.coverage.*
+.cache
+.pytest_cache/
+.nosetests.xml
+coverage.xml
+*.cover
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# Environment files
+*.env
+*.venv
+
+# IDE/editor folders
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# OS files
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Runtime artifacts and generated output
+logs/
+captures/
+reports/
+models/
+
+# Dataset artifacts (keep metadata files if needed)
+data/**/*.jpg
+data/**/*.jpeg
+data/**/*.png
+data/**/*.bmp
+data/**/*.tiff
+data/**/*.gif
+data/**/*.zip
+data/**/*.tar
+
+# Optional: ignore any large model checkpoints or exports
+*.h5
+*.keras
+*.pb
+*.pt
+*.pth
+
+# Ignore coverage and profiling data
+*.prof
+
+# Misc
+*.log
+*.tmp
+*.temp
+
+# Ignore local Python cache and compiled extension artifacts
+*.so
+*.dll
+*.dylib
+*.pyd
