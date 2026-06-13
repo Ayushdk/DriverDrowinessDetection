@@ -75,6 +75,10 @@ data/**/*.tar
 *.pt
 *.pth
 
+# Allow committed model file even though models/ is generally ignored
+!models/
+!models/mobilenetv2_eye.keras
+
 # Ignore coverage and profiling data
 *.prof
 
