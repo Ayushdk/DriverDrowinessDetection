@@ -1,6 +1,6 @@
 from hypothesis import given, settings, strategies as st
 
-from src.safety_score import SafetyScore
+from src.fatigue.safety_score import SafetyScore
 
 
 @given(st.lists(st.sampled_from(list(SafetyScore.PENALTIES.keys()) + ["unknown"]), min_size=0, max_size=200))

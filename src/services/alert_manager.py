@@ -8,8 +8,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .fatigue_engine import FatigueResult
-from .fatigue_predictor import PredictionResult
+from src.fatigue.fatigue_engine import FatigueResult
+from src.fatigue.fatigue_predictor import PredictionResult
 
 
 @dataclass

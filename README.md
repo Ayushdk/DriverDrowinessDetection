@@ -69,7 +69,7 @@ pip install -r requirements.txt
 Train the eye classifier:
 
 ```bash
-python src/train_model.py
+python src/models/train_model.py
 ```
 
 Run the dashboard:
@@ -82,7 +82,7 @@ The runtime loads `models/mobilenetv2_eye.keras` if it exists. If it is missing,
 
 ## Configuration
 
-Default thresholds live in `src/face_analyzer.py`.
+Default thresholds live in `src/vision/face_analyzer.py`.
 
 | Setting | Default |
 |---|---:|
@@ -97,18 +97,11 @@ Default thresholds live in `src/face_analyzer.py`.
 
 ```text
 app.py                    Streamlit dashboard and session lifecycle
-src/ear_mar.py            EAR/MAR geometry helpers
-src/head_pose.py          OpenCV PnP head-pose estimator
-src/eye_classifier.py     Keras MobileNetV2 inference wrapper
-src/face_analyzer.py      MediaPipe per-frame analysis pipeline
-src/driver_memory.py      Sliding windows, counts, calibration baseline
-src/fatigue_engine.py     Weighted fatigue score and risk levels
-src/fatigue_predictor.py  5-minute linear-regression forecast
-src/safety_score.py       0-100 penalty score
-src/alert_system.py       Visual/audio/voice alerts and screenshots
-src/data_logger.py        CSV event logs and SQLite session summaries
-src/report_generator.py   PDF session reports
-src/train_model.py        MobileNetV2 training and evaluation
+src/core/                 Producer-consumer runtime orchestration
+src/vision/               MediaPipe, EAR/MAR geometry, head-pose estimation
+src/fatigue/              Behavior memory, fatigue scoring, prediction, safety score
+src/services/             Alerts, buffered logging, PDF reports
+src/models/               MobileNetV2 inference wrapper and training script
 tests/                    Unit and property tests
 ```
 
@@ -118,7 +111,6 @@ This project is currently designed as a research-oriented prototype focused on r
 
 Planned improvements include:
 
-- Refactor the software into a **Producer–Consumer architecture** using multithreading/multiprocessing to decouple camera capture, AI inference, logging, and UI rendering for lower latency and higher throughput.
 - Optimize the AI pipeline using **TensorFlow Lite**, **ONNX Runtime**, and **INT8 quantization** for efficient deployment on edge devices such as **Raspberry Pi** and **NVIDIA Jetson**.
 - Integrate with **automotive hardware**, including dashboard displays, CAN Bus communication, audio alerts, and haptic feedback for real-world vehicle deployment.
 - Incorporate **temporal deep learning models** (LSTM/Transformer) and personalized driver calibration to improve fatigue prediction accuracy and reduce false positives.

@@ -12,15 +12,15 @@ from typing import Any
 
 import cv2
 
-from src.alert_system import AlertManager
-from src.data_logger import DataLogger, LogEvent
-from src.driver_memory import BehaviorMemory
-from src.eye_classifier import EyeClassifier
-from src.face_analyzer import FaceAnalyzer
-from src.fatigue_engine import FatigueEngine, FatigueResult
-from src.fatigue_predictor import FatiguePredictor
-from src.realtime_pipeline import RealtimePipeline, SharedState
-from src.safety_score import SafetyScore
+from src.core.realtime_pipeline import RealtimePipeline, SharedState
+from src.fatigue.behavior_memory import BehaviorMemory
+from src.fatigue.fatigue_engine import FatigueEngine, FatigueResult
+from src.fatigue.fatigue_predictor import FatiguePredictor
+from src.fatigue.safety_score import SafetyScore
+from src.models.eye_classifier import EyeClassifier
+from src.services.alert_manager import AlertManager
+from src.services.data_logger import DataLogger, LogEvent
+from src.vision.face_analyzer import FaceAnalyzer
 
 
 @dataclass

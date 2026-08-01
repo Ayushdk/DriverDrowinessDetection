@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from .driver_memory import Baseline, WindowStats
+from .behavior_memory import Baseline, WindowStats
 
 
 @dataclass

@@ -2,8 +2,8 @@ import time
 
 from hypothesis import given, settings, strategies as st
 
-from src.driver_memory import Baseline, WindowStats
-from src.fatigue_engine import FatigueEngine, classify_risk
+from src.fatigue.behavior_memory import Baseline, WindowStats
+from src.fatigue.fatigue_engine import FatigueEngine, classify_risk
 
 
 @given(

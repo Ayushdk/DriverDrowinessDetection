@@ -4,7 +4,7 @@ import threading
 
 from hypothesis import HealthCheck, given, settings, strategies as st
 
-from src.data_logger import DataLogger, LogEvent, SessionSummary
+from src.services.data_logger import DataLogger, LogEvent, SessionSummary
 
 
 @given(

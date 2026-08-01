@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 from hypothesis import given, settings, strategies as st
 
-from src.driver_memory import BehaviorMemory
+from src.fatigue.behavior_memory import BehaviorMemory
 
 
 def signal(timestamp, closed=False, yawn=False, distracted=False):

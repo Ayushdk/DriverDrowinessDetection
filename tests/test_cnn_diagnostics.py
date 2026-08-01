@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from src.eye_classifier import EyeClassifier
-from src.face_analyzer import FaceAnalyzer
+from src.models.eye_classifier import EyeClassifier
+from src.vision.face_analyzer import FaceAnalyzer
 
 
 def test_missing_model_file_is_detected(tmp_path):

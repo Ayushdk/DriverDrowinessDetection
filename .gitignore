@@ -92,3 +92,7 @@ data/**/*.tar
 *.dll
 *.dylib
 *.pyd
+
+.hypothesis
+.pytest_tmp
+

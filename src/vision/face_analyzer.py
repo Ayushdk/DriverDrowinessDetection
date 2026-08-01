@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 
-from .ear_mar import LEFT_EYE, OUTER_MOUTH, RIGHT_EYE, compute_ear, compute_mar
+from .geometry import LEFT_EYE, OUTER_MOUTH, RIGHT_EYE, compute_ear, compute_mar
 from .head_pose import HeadPoseEstimator
 
 

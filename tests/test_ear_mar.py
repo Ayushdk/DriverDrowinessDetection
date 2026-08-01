@@ -2,7 +2,7 @@ import math
 
 from hypothesis import given, settings, strategies as st
 
-from src.ear_mar import compute_ear, compute_mar
+from src.vision.geometry import compute_ear, compute_mar
 
 points = st.lists(
     st.tuples(st.floats(0, 1000, allow_nan=False, allow_infinity=False), st.floats(0, 1000, allow_nan=False, allow_infinity=False)),

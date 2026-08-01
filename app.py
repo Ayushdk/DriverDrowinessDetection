@@ -8,16 +8,16 @@ import cv2
 import pandas as pd
 import streamlit as st
 
-from src.alert_system import AlertManager
-from src.data_logger import DataLogger, SessionSummary
-from src.driver_memory import BehaviorMemory
-from src.eye_classifier import EyeClassifier
-from src.face_analyzer import FaceAnalyzer, FrameSignal
-from src.fatigue_engine import FatigueEngine, FatigueResult
-from src.fatigue_predictor import FatiguePredictor
-from src.realtime_pipeline import RealtimePipeline, SharedState
-from src.report_generator import ReportGenerator
-from src.safety_score import SafetyScore
+from src.core.realtime_pipeline import RealtimePipeline, SharedState
+from src.fatigue.behavior_memory import BehaviorMemory
+from src.fatigue.fatigue_engine import FatigueEngine, FatigueResult
+from src.fatigue.fatigue_predictor import FatiguePredictor
+from src.fatigue.safety_score import SafetyScore
+from src.models.eye_classifier import EyeClassifier
+from src.services.alert_manager import AlertManager
+from src.services.data_logger import DataLogger, SessionSummary
+from src.services.report_generator import ReportGenerator
+from src.vision.face_analyzer import FaceAnalyzer, FrameSignal
 
 
 MODEL_PATH = Path("models/mobilenetv2_eye.keras")

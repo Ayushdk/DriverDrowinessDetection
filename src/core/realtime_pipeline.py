@@ -8,13 +8,13 @@ from typing import Any
 
 import cv2
 
-from .alert_system import AlertEvent, AlertManager
-from .data_logger import DataLogger, LogEvent
-from .driver_memory import BehaviorMemory, SessionTotals
-from .face_analyzer import FaceAnalyzer, FrameSignal
-from .fatigue_engine import FatigueEngine, FatigueResult
-from .fatigue_predictor import FatiguePredictor, PredictionResult
-from .safety_score import SafetyScore
+from src.fatigue.behavior_memory import BehaviorMemory, SessionTotals
+from src.fatigue.fatigue_engine import FatigueEngine, FatigueResult
+from src.fatigue.fatigue_predictor import FatiguePredictor, PredictionResult
+from src.fatigue.safety_score import SafetyScore
+from src.services.alert_manager import AlertEvent, AlertManager
+from src.services.data_logger import DataLogger, LogEvent
+from src.vision.face_analyzer import FaceAnalyzer, FrameSignal
 
 
 DEFAULT_QUEUE_SIZE = 2

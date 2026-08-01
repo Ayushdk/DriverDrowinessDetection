@@ -1,6 +1,6 @@
 from hypothesis import given, settings, strategies as st
 
-from src.fatigue_predictor import FatiguePredictor
+from src.fatigue.fatigue_predictor import FatiguePredictor
 
 
 @given(st.lists(st.floats(0, 1, allow_nan=False, allow_infinity=False), min_size=4, max_size=60))

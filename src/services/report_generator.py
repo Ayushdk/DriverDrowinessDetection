@@ -10,7 +10,7 @@ from reportlab.lib.pagesizes import letter
 from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from reportlab.lib.styles import getSampleStyleSheet
 
-from .data_logger import LogEvent, SessionSummary
+from src.services.data_logger import LogEvent, SessionSummary
 
 
 class ReportGenerator:

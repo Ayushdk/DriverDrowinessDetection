@@ -1,6 +1,6 @@
-from src.alert_system import AlertManager
-from src.driver_memory import WindowStats
-from src.fatigue_engine import FatigueEngine
+from src.fatigue.behavior_memory import WindowStats
+from src.fatigue.fatigue_engine import FatigueEngine
+from src.services.alert_manager import AlertManager
 
 
 def test_alert_manager_warning_visual():
