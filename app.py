@@ -54,6 +54,9 @@ def init_state() -> None:
             "input_shape": None,
             "error": "Not checked",
         },
+        "frame_count": 0,
+        "session_frame_times": [],
+        "frame_latencies": [],
     }
     for key, value in defaults.items():
         st.session_state.setdefault(key, value)
@@ -158,6 +161,8 @@ def process_frame() -> None:
     if not ok:
         st.warning("Could not read from webcam.")
         return
+    frame_start_time = time.perf_counter()
+    st.session_state.session_frame_times.append(frame_start_time)
     signal = st.session_state.face_analyzer.analyze_frame(frame)
     if signal is None:
         st.session_state.current_signal = None
@@ -194,6 +199,12 @@ def process_frame() -> None:
     st.session_state.fatigue_history.append((signal.timestamp, result.fatigue_confidence))
     st.session_state.max_fatigue = max(st.session_state.max_fatigue, result.fatigue_confidence)
     st.session_state.min_safety = min(st.session_state.min_safety, st.session_state.safety_score.score)
+    frame_end_time = time.perf_counter()
+    frame_latency = (frame_end_time - frame_start_time) * 1000.0
+    st.session_state.frame_latencies.append(frame_latency)
+    st.session_state.frame_count += 1
+    if len(st.session_state.frame_latencies) > 1000:
+        st.session_state.frame_latencies.pop(0)
 
 
 def apply_frame_penalties(signal: FrameSignal, result: FatigueResult) -> None:
@@ -247,6 +258,28 @@ def log_event(
     )
 
 
+def get_performance_metrics() -> dict:
+    """Compute FPS, latency, and session count."""
+    fps = 0.0
+    avg_latency = 0.0
+    if len(st.session_state.session_frame_times) > 1:
+        elapsed = st.session_state.session_frame_times[-1] - st.session_state.session_frame_times[0]
+        if elapsed > 0:
+            fps = st.session_state.frame_count / elapsed
+    if st.session_state.frame_latencies:
+        avg_latency = sum(st.session_state.frame_latencies) / len(st.session_state.frame_latencies)
+    session_count = 0
+    try:
+        import sqlite3
+        conn = sqlite3.connect("logs/sessions.db")
+        cursor = conn.execute("SELECT COUNT(*) FROM sessions")
+        session_count = cursor.fetchone()[0]
+        conn.close()
+    except Exception:
+        pass
+    return {"fps": fps, "latency_ms": avg_latency, "session_count": session_count}
+
+
 def risk_badge(result: FatigueResult | None) -> None:
     level = result.risk_level if result else "Safe"
     color = {"Safe": "#16a34a", "Warning": "#ca8a04", "High Risk": "#ea580c", "Critical": "#dc2626"}[level]
@@ -289,6 +322,11 @@ with left:
 with right:
     st.subheader("Live Metrics")
     risk_badge(result)
+    perf = get_performance_metrics()
+    cols = st.columns(3)
+    cols[0].metric("FPS", f"{perf['fps']:.1f}" if st.session_state.is_running else "-")
+    cols[1].metric("Latency (ms)", f"{perf['latency_ms']:.1f}" if st.session_state.is_running else "-")
+    cols[2].metric("Sessions Logged", perf["session_count"])
     cols = st.columns(3)
     cols[0].metric("EAR", f"{signal.ear:.3f}" if signal else "-")
     cols[1].metric("MAR", f"{signal.mar:.3f}" if signal else "-")
@@ -332,6 +370,12 @@ if st.session_state.fatigue_history:
     st.line_chart(chart_data.set_index("minutes")["fatigue"])
 else:
     st.info("Trend data appears after the first analyzed frame.")
+
+st.subheader("System Architecture")
+arch_cols = st.columns(3)
+arch_cols[0].info("🎬 **Frame Capture**: Async via OpenCV VideoCapture")
+arch_cols[1].info("⚡ **Inference**: Sequential TensorFlow MobileNetV2 + MediaPipe")
+arch_cols[2].info("🔔 **Alerts**: Multi-threaded voice (pyttsx3 daemon thread)")
 
 st.subheader("Event Timeline")
 st.dataframe(pd.DataFrame(st.session_state.event_log), use_container_width=True, height=240)

@@ -19,6 +19,12 @@ Webcam -> FaceAnalyzer -> BehaviorMemory -> FatigueEngine
 
 Safety decisions are based on rolling 30-second, 1-minute, and 5-minute behavioral windows, not a single frame.
 
+## Screenshots
+
+![Dashboard screenshot](assets/image1.png)
+
+![Detection view](assets/image2.png)
+
 ## Installation
 
 ```bash
