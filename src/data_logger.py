@@ -73,6 +73,10 @@ class DataLogger:
         self._create_tables()
         self.session_id = ""
         self.start_time = 0.0
+        self._buffer: list[LogEvent] = []
+        self.flush_interval_sec = 5.0
+        self.max_buffer_size = 10
+        self._last_flush = time.time()
 
     def start_session(self) -> str:
         self.session_id = str(uuid.uuid4())
@@ -80,15 +84,26 @@ class DataLogger:
         return self.session_id
 
     def log_event(self, event: LogEvent) -> None:
+        self._buffer.append(event)
+        if len(self._buffer) >= self.max_buffer_size or time.time() - self._last_flush >= self.flush_interval_sec:
+            self.flush()
+
+    def flush(self) -> None:
+        if not self._buffer:
+            return
         try:
-            row = asdict(event)
-            self.writer.writerow({key: row.get(key, "") for key in self.EVENT_COLUMNS})
+            for event in self._buffer:
+                row = asdict(event)
+                self.writer.writerow({key: row.get(key, "") for key in self.EVENT_COLUMNS})
             self.csv_file.flush()
             os.fsync(self.csv_file.fileno())
+            self._buffer.clear()
+            self._last_flush = time.time()
         except Exception as exc:
             print(f"DataLogger CSV write error: {exc}", file=sys.stderr)
 
     def end_session(self, summary: SessionSummary) -> None:
+        self.flush()
         try:
             with sqlite3.connect(self.db_path) as conn:
                 conn.execute(
@@ -118,6 +133,7 @@ class DataLogger:
 
     def close(self) -> None:
         try:
+            self.flush()
             self.csv_file.close()
         except Exception as exc:
             print(f"DataLogger close error: {exc}", file=sys.stderr)

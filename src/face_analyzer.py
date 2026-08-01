@@ -30,6 +30,7 @@ class FrameSignal:
     is_distracted: bool
     is_head_down: bool
     annotated_frame: np.ndarray | None = None
+    processing_times_ms: dict[str, float] | None = None
 
 
 class FaceAnalyzer:
@@ -46,6 +47,11 @@ class FaceAnalyzer:
         self.frame_count = 0
         self.debug_crop_path = Path(self.config.get("debug_eye_crop_path", "logs/debug_eye_crop.jpg"))
         self._closure_started_at: float | None = None
+        self.cnn_interval = max(1, int(self.config.get("cnn_interval", 5)))
+        self._last_awake_prob = 1.0
+        self._last_sleepy_prob = 0.0
+        self._last_confidence = 0.5
+        self._last_model_loaded = False
         try:
             import mediapipe as mp
         except ImportError as exc:
@@ -60,40 +66,55 @@ class FaceAnalyzer:
             min_tracking_confidence=0.5,
         )
 
+    def set_cnn_interval(self, interval: int) -> None:
+        self.cnn_interval = max(1, int(interval))
+
     def analyze_frame(self, frame: np.ndarray) -> FrameSignal | None:
         import cv2
 
         self.frame_count += 1
+        timings: dict[str, float] = {}
+        stage_start = time.perf_counter()
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         results = self.face_mesh.process(rgb)
+        timings["mediapipe"] = (time.perf_counter() - stage_start) * 1000.0
         if not results.multi_face_landmarks:
             return None
         face = results.multi_face_landmarks[0]
         h, w = frame.shape[:2]
+        stage_start = time.perf_counter()
         landmarks = [(lm.x * w, lm.y * h, lm.z) for lm in face.landmark]
         left_ear = compute_ear(landmarks, LEFT_EYE)
         right_ear = compute_ear(landmarks, RIGHT_EYE)
         ear = (left_ear + right_ear) / 2.0
         mar = compute_mar(landmarks, OUTER_MOUTH)
         pitch, yaw, roll = HeadPoseEstimator(frame.shape).estimate(landmarks)
+        timings["feature_extraction"] = (time.perf_counter() - stage_start) * 1000.0
+        stage_start = time.perf_counter()
         eye_crop = self._crop_eye_region(frame, landmarks)
+        timings["eye_crop"] = (time.perf_counter() - stage_start) * 1000.0
         eye_crop_shape = tuple(eye_crop.shape) if eye_crop is not None and eye_crop.size else None
         if self.frame_count % 100 == 0 and eye_crop_shape:
             self.debug_crop_path.parent.mkdir(parents=True, exist_ok=True)
             cv2.imwrite(str(self.debug_crop_path), eye_crop)
             print(f"[DMS] Saved debug eye crop: {self.debug_crop_path} shape={eye_crop_shape}")
-        awake_prob, sleepy_prob, confidence = (1.0, 0.0, 0.5)
-        model_loaded = False
+        awake_prob, sleepy_prob, confidence = (
+            self._last_awake_prob,
+            self._last_sleepy_prob,
+            self._last_confidence,
+        )
+        model_loaded = self._last_model_loaded
+        timings["cnn_inference"] = 0.0
         if self.eye_classifier is not None:
             model_loaded = bool(getattr(self.eye_classifier, "loaded", True))
-            awake_prob, sleepy_prob, confidence = self.eye_classifier.predict(eye_crop)
-            print(
-                "[DMS] CNN inference executed "
-                f"frame={self.frame_count} crop_shape={eye_crop_shape} "
-                f"awake={awake_prob:.4f} sleepy={sleepy_prob:.4f} confidence={confidence:.4f}"
-            )
-        else:
-            print(f"[DMS] CNN inference skipped frame={self.frame_count}: no model loaded; crop_shape={eye_crop_shape}")
+            if self.frame_count == 1 or self.frame_count % self.cnn_interval == 0:
+                stage_start = time.perf_counter()
+                awake_prob, sleepy_prob, confidence = self.eye_classifier.predict(eye_crop)
+                timings["cnn_inference"] = (time.perf_counter() - stage_start) * 1000.0
+                self._last_awake_prob = awake_prob
+                self._last_sleepy_prob = sleepy_prob
+                self._last_confidence = confidence
+                self._last_model_loaded = model_loaded
         annotated = frame.copy()
         self.mp_drawing.draw_landmarks(
             annotated,
@@ -128,6 +149,7 @@ class FaceAnalyzer:
             is_distracted=abs(yaw) > self.config["yaw_distraction_threshold"],
             is_head_down=pitch > self.config["pitch_head_down_threshold"],
             annotated_frame=annotated,
+            processing_times_ms=timings,
         )
 
     def _crop_eye_region(self, frame: np.ndarray, landmarks: list[tuple[float, float, float]]) -> np.ndarray:
