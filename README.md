@@ -1,60 +1,217 @@
 # AI Driver Monitoring System
 
-Real-time driver monitoring system for fatigue, distraction, and drowsiness detection. The pipeline combines a MobileNetV2 eye classifier with MediaPipe Face Mesh signals, multi-window behavioral memory, weighted fatigue scoring, predictive trend analysis, alerts, structured logs, PDF reports, and a Streamlit dashboard.
+A real-time AI Driver Monitoring System (DMS) that combines Computer Vision, Deep Learning, and Real-Time Systems Engineering to detect driver fatigue using facial landmarks, eye-state classification, temporal behavior analysis, and adaptive inference scheduling.
 
-## High-Level System Architecture
+## Overview
+
+Driver fatigue is one of the leading causes of road accidents worldwide. This project implements a hybrid AI-based Driver Monitoring System that continuously analyzes a driver's facial behavior using MediaPipe Face Mesh and a MobileNetV2 eye-state classifier.
+
+Unlike traditional end-to-end deep learning models, this system combines geometric facial features such as EAR, MAR, and head pose with CNN-based eye classification. These signals are processed through temporal behavior memory, fatigue scoring, adaptive CNN scheduling, buffered logging, runtime profiling, and a Streamlit dashboard.
+
+## Features
+
+- Real-time driver fatigue detection
+- MobileNetV2 eye-state classification using transfer learning
+- MediaPipe Face Mesh with 468 facial landmarks
+- Eye Aspect Ratio detection
+- Mouth Aspect Ratio detection
+- 3D head pose estimation using OpenCV `solvePnP`
+- Hybrid fatigue detection using CNN and geometric features
+- Multi-window temporal behavior memory
+- Producer-Consumer runtime architecture
+- Adaptive CNN scheduling
+- Thread-safe shared state
+- Runtime performance profiling
+- Buffered CSV and SQLite logging
+- PDF report generation
+- Interactive Streamlit dashboard
+
+## System Architecture
+
+The application follows a Producer-Consumer architecture where camera capture, AI inference, and dashboard rendering are decoupled. This prevents expensive inference from blocking frame capture or UI rendering.
+
+### Architecture Diagram
+
 
 ```mermaid
 flowchart TD
 
-A[Webcam Input]
+    Webcam["Webcam"]
 
-A --> B[FaceAnalyzer]
+    Webcam --> Producer["Camera Producer Thread"]
 
-B --> C[MediaPipe Face Mesh]
+    Producer --> Queue["Bounded Frame Queue"]
 
-C --> D1[EAR]
+    Queue --> Consumer["Inference Consumer Thread"]
 
-C --> D2[MAR]
+    Consumer --> MediaPipe["MediaPipe Face Mesh"]
 
-C --> D3[Head Pose]
+    MediaPipe --> Geometry["EAR • MAR • Head Pose"]
 
-C --> D4[Eye Crop]
+    Geometry --> EyeCrop["Eye Region Extraction"]
 
-D4 --> E[MobileNetV2]
+    EyeCrop --> Scheduler["Adaptive CNN Scheduler"]
 
-E --> F[Sleepy Probability]
+    Scheduler --> MobileNet["MobileNetV2"]
 
-D1 --> G[FrameSignal]
+    MobileNet --> FrameSignal["FrameSignal"]
 
-D2 --> G
+    FrameSignal --> Memory["Behavior Memory"]
 
-D3 --> G
+    Memory --> Fatigue["Fatigue Engine"]
 
-F --> G
+    Fatigue --> Alert["Alert Manager"]
 
-G --> H[BehaviorMemory]
+    Fatigue --> Logger["Buffered Logger"]
 
-H --> I[Fatigue Engine]
+    Fatigue --> Profiler["Runtime Profiler"]
 
-I --> J{Driver Status}
+    Alert --> Shared["Thread-Safe Shared State"]
+    Logger --> Shared
+    Profiler --> Shared
 
-J -->|Safe| K[Continue Monitoring]
-
-J -->|Warning| L[Warning]
-
-J -->|Critical| M[Alarm]
-
-I --> N[Dashboard]
+    Shared --> Dashboard["Streamlit Dashboard"]
 ```
 
-Safety decisions are based on rolling 30-second, 1-minute, and 5-minute behavioral windows, not a single frame.
+## AI Pipeline
 
-## Screenshots
+Each webcam frame follows this high-level flow:
 
-![Dashboard screenshot](assets/image1.png)
+```mermaid
+flowchart TD
 
-![Detection view](assets/image2.png)
+    A["Webcam"]
+
+    A --> B["Camera Producer Thread"]
+
+    B --> C["Bounded Frame Queue"]
+
+    C --> D["Inference Consumer Thread"]
+
+    D --> E["MediaPipe Face Mesh"]
+
+    E --> F["Facial Landmark Detection"]
+
+    F --> G1["EAR Calculation"]
+    F --> G2["MAR Calculation"]
+    F --> G3["Head Pose Estimation"]
+    F --> G4["Eye Region Extraction"]
+
+    G4 --> H["Adaptive MobileNetV2 Scheduler"]
+
+    H --> I["MobileNetV2 Eye Classifier"]
+
+    I --> J["Sleepy Probability"]
+
+    G1 --> K["FrameSignal"]
+    G2 --> K
+    G3 --> K
+    J --> K
+
+    K --> L["BehaviorMemory"]
+
+    L --> M["Fatigue Decision Engine"]
+
+    M --> N{"Driver State"}
+
+    N -->|Safe| O["Continue Monitoring"]
+    N -->|Warning| P["Visual / Audio Warning"]
+    N -->|Critical| Q["Alarm Triggered"]
+
+    M --> R["Buffered Logger"]
+
+    M --> S["Runtime Profiler"]
+
+    O --> T["Thread-Safe Shared State"]
+    P --> T
+    Q --> T
+    R --> T
+    S --> T
+
+    T --> U["Streamlit Dashboard"]
+```
+## Key Components
+
+| Module | Responsibility |
+|---|---|
+| `src/core/` | Producer-Consumer runtime pipeline and orchestration |
+| `src/vision/` | MediaPipe Face Mesh, EAR, MAR, head pose, and eye extraction |
+| `src/models/` | MobileNetV2 inference wrapper and training pipeline |
+| `src/fatigue/` | Behavior memory, fatigue scoring, prediction, and safety score |
+| `src/services/` | Alerts, buffered logging, and PDF report generation |
+| `app.py` | Streamlit dashboard and application lifecycle |
+| `benchmark_realtime.py` | Before/after runtime benchmark harness |
+
+## Performance Optimizations
+
+The original prototype used a synchronous pipeline where camera capture, AI inference, logging, and UI rendering executed sequentially. The current implementation improves responsiveness through a real-time Producer-Consumer design.
+
+### Producer-Consumer Architecture
+
+- Camera capture runs in a dedicated producer thread.
+- Inference runs in a dedicated consumer thread.
+- A bounded queue keeps only recent frames to reduce stale-frame latency.
+- Streamlit reads results from shared state and does not perform inference.
+
+### Adaptive CNN Scheduling
+
+MobileNetV2 does not run on every frame in normal conditions.
+
+| Driver State | CNN Frequency |
+|---|---|
+| Safe | Every 5 frames |
+| Warning / High Risk | Every 2 frames |
+| Critical | Every frame |
+
+This reduces unnecessary CNN computation while increasing model attention when the driver becomes unsafe.
+
+### Buffered Logging
+
+Runtime events are buffered in memory and flushed periodically. This reduces disk I/O and avoids blocking the inference pipeline on every event.
+
+### Runtime Profiling
+
+The dashboard and benchmark harness measure:
+
+- Camera capture time
+- Queue wait time
+- MediaPipe inference time
+- Feature extraction time
+- Eye crop time
+- MobileNetV2 inference time
+- Fatigue engine time
+- Logging time
+- End-to-end latency
+- Current FPS
+- Average FPS
+- Memory usage
+
+## Benchmark Results
+
+Measured over 1000 processed frames using the realtime benchmark harness.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Average FPS | 9.95 | 12.37 |
+| Average CNN Inference | 75.33 ms | 38.06 ms |
+| Maximum End-to-End Latency | 1535 ms | 155 ms |
+| CNN Executions | 1000 | 506 |
+
+### Observations
+
+- CNN inference time was reduced significantly through adaptive scheduling.
+- CNN executions dropped by nearly half during the benchmark.
+- Worst-case latency improved because capture and inference are decoupled.
+- CPU utilization remains a bottleneck, making model optimization the next highest-impact improvement.
+
+## Dataset
+
+The eye-state classifier is trained using the MRL Eye Dataset.
+
+The MobileNetV2 model uses a two-phase transfer learning strategy:
+
+1. Freeze the ImageNet backbone and train the classification head.
+2. Fine-tune the upper MobileNetV2 layers using a reduced learning rate.
 
 ## Installation
 
@@ -72,101 +229,102 @@ Train the eye classifier:
 python src/models/train_model.py
 ```
 
-Run the dashboard:
+Launch the dashboard:
 
 ```bash
 streamlit run app.py
 ```
 
-The runtime loads `models/mobilenetv2_eye.keras` if it exists. If it is missing, the dashboard still runs with geometric signals and CNN probability defaults to zero.
+If `models/mobilenetv2_eye.keras` is unavailable, the application continues to operate using geometric fatigue signals while CNN predictions default safely.
 
-## Configuration
-
-Default thresholds live in `src/vision/face_analyzer.py`.
-
-| Setting | Default |
-|---|---:|
-| EAR closed threshold | 0.20 |
-| MAR yawn threshold | 0.60 |
-| Yaw distraction threshold | 30 degrees |
-| Pitch head-down threshold | 20 degrees |
-| Calibration period | 120 seconds |
-| Alert repeat interval | 30 seconds |
-
-## File Structure
+## Repository Structure
 
 ```text
-app.py                    Streamlit dashboard and session lifecycle
-src/core/                 Producer-consumer runtime orchestration
-src/vision/               MediaPipe, EAR/MAR geometry, head-pose estimation
-src/fatigue/              Behavior memory, fatigue scoring, prediction, safety score
-src/services/             Alerts, buffered logging, PDF reports
-src/models/               MobileNetV2 inference wrapper and training script
-tests/                    Unit and property tests
+DriverDrowsinessDetection/
+|
+|-- app.py
+|-- benchmark_realtime.py
+|
+|-- src/
+|   |-- core/
+|   |-- vision/
+|   |-- fatigue/
+|   |-- services/
+|   `-- models/
+|
+|-- assets/
+|-- reports/
+|-- tests/
+|
+|-- README.md
+`-- requirements.txt
 ```
 
-## 🚀 Future Improvements
+## Screenshots
 
-This project is currently designed as a research-oriented prototype focused on real-time driver fatigue detection. Future development will focus on transforming it into a production-ready Edge AI system capable of deployment in real vehicles.
+| Dashboard | Detection View |
+|---|---|
+| ![Dashboard screenshot](assets/image1.png) | ![Detection view](assets/image2.png) |
 
-Planned improvements include:
+## Future Roadmap
 
-- Optimize the AI pipeline using **TensorFlow Lite**, **ONNX Runtime**, and **INT8 quantization** for efficient deployment on edge devices such as **Raspberry Pi** and **NVIDIA Jetson**.
-- Integrate with **automotive hardware**, including dashboard displays, CAN Bus communication, audio alerts, and haptic feedback for real-world vehicle deployment.
-- Incorporate **temporal deep learning models** (LSTM/Transformer) and personalized driver calibration to improve fatigue prediction accuracy and reduce false positives.
-- Extend the system with **cloud-based fleet analytics**, enabling long-term driver behavior analysis and safety monitoring across multiple vehicles.
+- TensorFlow Lite and INT8 quantization for edge deployment
+- NVIDIA Jetson and Raspberry Pi deployment
+- Automotive CAN Bus integration
+- Audio and haptic driver alerts
+- PERCLOS-based fatigue estimation
+- Personalized driver calibration
+- Fleet analytics and cloud monitoring
+- LSTM or Transformer-based temporal fatigue modeling
 
 ```mermaid
 flowchart LR
 
-    Camera["Camera Sensor"]
-        --> Capture["Frame Capture Service"]
+Camera["Camera Sensor"]
+--> Capture["Frame Capture Service"]
 
-    Capture
-        --> Queue["Frame Queue"]
+Capture --> Queue["Frame Queue"]
 
-    Queue
-        --> Inference["Inference Engine"]
+Queue --> Inference["Inference Engine"]
 
-    Inference
-        --> MediaPipe["MediaPipe Face Mesh"]
+Inference --> MediaPipe["MediaPipe Face Mesh"]
+Inference --> CNN["TensorFlow Lite MobileNetV2"]
 
-    Inference
-        --> CNN["MobileNetV2 (TensorFlow Lite)"]
+MediaPipe --> Fusion["Frame Fusion"]
+CNN --> Fusion
 
-    MediaPipe --> Fusion["Frame Fusion"]
+Fusion --> Memory["Behavior Memory"]
+Memory --> Decision["Fatigue Decision Engine"]
 
-    CNN --> Fusion
+Decision --> Alert["Alert Manager"]
+Decision --> Logger["Logger"]
+Decision --> Dashboard["Dashboard"]
 
-    Fusion
-        --> Memory["Behavior Memory"]
+Alert --> Vehicle["Vehicle CAN Bus"]
+Vehicle --> Display["Dashboard Display"]
+Vehicle --> Audio["Audio / Haptic Alerts"]
 
-    Memory
-        --> Decision["Fatigue Decision Engine"]
-
-    Decision --> Alert["Alert Manager"]
-
-    Decision --> Logger["Logger"]
-
-    Decision --> UI["Dashboard"]
-
-    Alert --> Vehicle["Vehicle CAN Bus"]
-
-    Vehicle --> Display["Dashboard Display"]
-
-    Vehicle --> Audio["Audio / Haptic Alert"]
-
-    Logger --> Cloud["Cloud Analytics"]
-
-    UI --> Driver["Driver Interface"]
+Logger --> Cloud["Fleet Analytics"]
 ```
 
-## Verification
+## Testing
 
-Run:
+Run the complete test suite:
 
 ```bash
-pytest tests/ -v
+pytest tests -v
 ```
 
-Property tests use Hypothesis and include the design property comments required by the implementation plan.
+The project includes automated tests covering fatigue scoring, geometric feature extraction, behavior memory, alerting, logging, and safety scoring to ensure refactoring does not alter system behavior.
+
+## Tech Stack
+
+| Area | Technology |
+|---|---|
+| Language | Python |
+| Computer Vision | OpenCV, MediaPipe |
+| Deep Learning | TensorFlow, MobileNetV2 |
+| Frontend | Streamlit |
+| Database | SQLite |
+| Visualization | Matplotlib |
+| Testing | PyTest, Hypothesis |
