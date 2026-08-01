@@ -9,7 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from src.alert_system import AlertManager
-from src.data_logger import DataLogger, LogEvent, SessionSummary
+from src.data_logger import DataLogger, SessionSummary
 from src.driver_memory import BehaviorMemory
 from src.eye_classifier import EyeClassifier
 from src.face_analyzer import FaceAnalyzer, FrameSignal
@@ -20,12 +20,22 @@ from src.report_generator import ReportGenerator
 from src.safety_score import SafetyScore
 
 
+MODEL_PATH = Path("models/mobilenetv2_eye.keras")
+EVENTS_CSV_PATH = "logs/events.csv"
+SESSIONS_DB_PATH = "logs/sessions.db"
+REPORTS_DIR = "reports"
+ALERT_WAV_PATH = "assets/alert.wav"
+DEFAULT_CNN_INTERVAL = 5
+MAX_RENDER_LATENCY_SAMPLES = 300
+STREAMLIT_RERUN_DELAY_SEC = 0.05
+
 st.set_page_config(page_title="AI Driver Monitoring System", layout="wide")
 logging.basicConfig(level=logging.INFO, format="[DMS] %(message)s")
 LOGGER = logging.getLogger(__name__)
 
 
 def init_state() -> None:
+    """Initialize Streamlit session values used by the dashboard and runtime pipeline."""
     defaults = {
         "is_running": False,
         "cap": None,
@@ -51,15 +61,12 @@ def init_state() -> None:
         "min_safety": 100,
         "final_report": "",
         "model_status": {
-            "path": "models/mobilenetv2_eye.keras",
+            "path": str(MODEL_PATH),
             "exists": False,
             "loaded": False,
             "input_shape": None,
             "error": "Not checked",
         },
-        "frame_count": 0,
-        "session_frame_times": [],
-        "frame_latencies": [],
         "render_latencies": [],
     }
     for key, value in defaults.items():
@@ -67,26 +74,26 @@ def init_state() -> None:
 
 
 def start_session() -> None:
+    """Open the webcam, initialize runtime components, and start worker threads."""
     if st.session_state.is_running:
         return
     cap = cv2.VideoCapture(0)
     if not cap.isOpened():
         st.error("Webcam could not be opened.")
         return
-    model_path = Path("models/mobilenetv2_eye.keras")
     model_status = {
-        "path": str(model_path),
-        "exists": model_path.exists(),
+        "path": str(MODEL_PATH),
+        "exists": MODEL_PATH.exists(),
         "loaded": False,
         "input_shape": None,
         "error": "",
     }
-    LOGGER.info("Model path: %s", model_path)
+    LOGGER.info("Model path: %s", MODEL_PATH)
     LOGGER.info("Model exists: %s", model_status["exists"])
     classifier = None
-    if model_path.exists():
+    if MODEL_PATH.exists():
         try:
-            classifier = EyeClassifier(model_path)
+            classifier = EyeClassifier(MODEL_PATH)
             model_status["loaded"] = classifier.loaded
             model_status["input_shape"] = classifier.input_shape
             LOGGER.info("Model loaded status: %s", classifier.loaded)
@@ -97,7 +104,7 @@ def start_session() -> None:
     else:
         model_status["error"] = "models/mobilenetv2_eye.keras is missing; CNN fallback values are being displayed."
         LOGGER.warning(model_status["error"])
-    logger = DataLogger("logs/events.csv", "logs/sessions.db")
+    logger = DataLogger(EVENTS_CSV_PATH, SESSIONS_DB_PATH)
     session_id = logger.start_session()
     st.session_state.update(
         {
@@ -107,13 +114,13 @@ def start_session() -> None:
             "session_start": logger.start_time,
             "face_analyzer": FaceAnalyzer(
                 classifier,
-                {"cnn_interval": int(st.session_state.get("cnn_interval", 5))},
+                {"cnn_interval": int(st.session_state.get("cnn_interval", DEFAULT_CNN_INTERVAL))},
             ),
             "behavior_memory": BehaviorMemory(),
             "fatigue_engine": FatigueEngine(),
             "fatigue_predictor": FatiguePredictor(),
             "safety_score": SafetyScore(),
-            "alert_manager": AlertManager("assets/alert.wav"),
+            "alert_manager": AlertManager(ALERT_WAV_PATH),
             "data_logger": logger,
             "shared_state": SharedState(),
             "event_log": [],
@@ -143,6 +150,7 @@ def start_session() -> None:
 
 
 def stop_session() -> None:
+    """Stop worker threads, persist session metadata, and generate the PDF report."""
     if not st.session_state.is_running:
         return
     pipeline: RealtimePipeline | None = st.session_state.pipeline
@@ -171,7 +179,7 @@ def stop_session() -> None:
     )
     logger.end_session(summary)
     logger.close()
-    report = ReportGenerator("reports").generate(
+    report = ReportGenerator(REPORTS_DIR).generate(
         summary,
         snapshot.fatigue_history if snapshot else st.session_state.fatigue_history,
         snapshot.log_events if snapshot else st.session_state.log_events,
@@ -182,111 +190,8 @@ def stop_session() -> None:
     st.session_state.final_report = report
 
 
-def process_frame() -> None:
-    cap = st.session_state.cap
-    ok, frame = cap.read()
-    if not ok:
-        st.warning("Could not read from webcam.")
-        return
-    frame_start_time = time.perf_counter()
-    st.session_state.session_frame_times.append(frame_start_time)
-    signal = st.session_state.face_analyzer.analyze_frame(frame)
-    if signal is None:
-        st.session_state.current_signal = None
-        return
-    memory: BehaviorMemory = st.session_state.behavior_memory
-    memory.update(signal)
-    stats_immediate = memory.get_window_stats("immediate")
-    stats_short = memory.get_window_stats("short")
-    stats_long = memory.get_window_stats("long")
-    previous = st.session_state.current_result.fatigue_confidence if st.session_state.current_result else 0.0
-    result = st.session_state.fatigue_engine.compute(
-        stats_immediate,
-        stats_short,
-        stats_long,
-        memory.get_baseline(),
-        previous,
-    )
-    predictor: FatiguePredictor = st.session_state.fatigue_predictor
-    predictor.update(signal.timestamp, result.fatigue_confidence)
-    prediction = predictor.predict()
-    alerts = st.session_state.alert_manager.evaluate(
-        result, prediction, signal.annotated_frame, st.session_state.session_id
-    )
-    if alerts:
-        memory.increment_alerts(len(alerts))
-    apply_frame_penalties(signal, result)
-    for alert in alerts:
-        if alert.screenshot_path:
-            st.session_state.critical_screenshots.append(alert.screenshot_path)
-        log_event(alert.alert_type, alert.severity, alert.message, signal, result, alert.screenshot_path)
-    st.session_state.current_signal = signal
-    st.session_state.current_result = result
-    st.session_state.prediction = prediction
-    st.session_state.fatigue_history.append((signal.timestamp, result.fatigue_confidence))
-    st.session_state.max_fatigue = max(st.session_state.max_fatigue, result.fatigue_confidence)
-    st.session_state.min_safety = min(st.session_state.min_safety, st.session_state.safety_score.score)
-    frame_end_time = time.perf_counter()
-    frame_latency = (frame_end_time - frame_start_time) * 1000.0
-    st.session_state.frame_latencies.append(frame_latency)
-    st.session_state.frame_count += 1
-    if len(st.session_state.frame_latencies) > 1000:
-        st.session_state.frame_latencies.pop(0)
-
-
-def apply_frame_penalties(signal: FrameSignal, result: FatigueResult) -> None:
-    score: SafetyScore = st.session_state.safety_score
-    if signal.is_yawning:
-        score.apply_penalty("yawn")
-    if signal.is_distracted:
-        score.apply_penalty("distraction_prolonged")
-    if signal.is_head_down:
-        score.apply_penalty("head_down_prolonged")
-    if result.risk_level == "Warning":
-        score.apply_penalty("alert_warning")
-    elif result.risk_level == "High Risk":
-        score.apply_penalty("alert_high_risk")
-    elif result.risk_level == "Critical":
-        score.apply_penalty("alert_critical")
-
-
-def log_event(
-    event_type: str,
-    severity: str,
-    message: str,
-    signal: FrameSignal,
-    result: FatigueResult,
-    screenshot_path: str = "",
-) -> None:
-    event = LogEvent(
-        timestamp=signal.timestamp,
-        session_id=st.session_state.session_id,
-        event_type=event_type,
-        severity=severity,
-        fatigue_score=result.fatigue_confidence,
-        safety_score=st.session_state.safety_score.score,
-        ear=signal.ear,
-        mar=signal.mar,
-        pitch=signal.pitch,
-        yaw=signal.yaw,
-        roll=signal.roll,
-        cnn_probability=signal.cnn_sleepy_prob,
-        screenshot_path=screenshot_path,
-    )
-    st.session_state.data_logger.log_event(event)
-    st.session_state.log_events.append(event)
-    st.session_state.event_log.append(
-        {
-            "Time": time.strftime("%H:%M:%S", time.localtime(signal.timestamp)),
-            "Event": message,
-            "Severity": severity,
-            "Fatigue Score": round(result.fatigue_confidence, 3),
-        }
-    )
-
-
 def get_performance_metrics() -> dict:
-    """Compute FPS, latency, and session count."""
+    """Read runtime performance metrics from the shared pipeline snapshot."""
     fps = 0.0
     avg_latency = 0.0
     timings = {}
@@ -301,12 +206,6 @@ def get_performance_metrics() -> dict:
         timings = snapshot.avg_timings_ms
         performance_stats = snapshot.performance_stats
         avg_latency = timings.get("total_inference_loop", 0.0)
-    elif len(st.session_state.session_frame_times) > 1:
-        elapsed = st.session_state.session_frame_times[-1] - st.session_state.session_frame_times[0]
-        if elapsed > 0:
-            fps = st.session_state.frame_count / elapsed
-    if not avg_latency and st.session_state.frame_latencies:
-        avg_latency = sum(st.session_state.frame_latencies) / len(st.session_state.frame_latencies)
     session_count = 0
     try:
         import sqlite3
@@ -343,7 +242,7 @@ st.sidebar.number_input(
     "CNN interval",
     min_value=1,
     max_value=30,
-    value=int(st.session_state.get("cnn_interval", 5)),
+    value=int(st.session_state.get("cnn_interval", DEFAULT_CNN_INTERVAL)),
     key="cnn_interval",
     disabled=st.session_state.is_running,
 )
@@ -469,7 +368,7 @@ st.dataframe(pd.DataFrame(event_log), use_container_width=True, height=240)
 if st.session_state.is_running:
     render_latency = (time.perf_counter() - render_start_time) * 1000.0
     st.session_state.render_latencies.append(render_latency)
-    if len(st.session_state.render_latencies) > 300:
+    if len(st.session_state.render_latencies) > MAX_RENDER_LATENCY_SAMPLES:
         st.session_state.render_latencies.pop(0)
     if st.session_state.shared_state:
         current = st.session_state.shared_state.snapshot().avg_timings_ms
@@ -484,5 +383,5 @@ if st.session_state.is_running:
             avg_timings_ms={**current, "streamlit_rendering": render_avg},
             performance_stats={**current_stats, "streamlit_rendering": render_stats},
         )
-    time.sleep(0.05)
+    time.sleep(STREAMLIT_RERUN_DELAY_SEC)
     st.rerun()

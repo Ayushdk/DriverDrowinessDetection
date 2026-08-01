@@ -17,8 +17,19 @@ from .fatigue_predictor import FatiguePredictor, PredictionResult
 from .safety_score import SafetyScore
 
 
+DEFAULT_QUEUE_SIZE = 2
+PROFILE_SAMPLE_LIMIT = 200
+SAFE_CNN_INTERVAL = 5
+ELEVATED_RISK_CNN_INTERVAL = 2
+CRITICAL_CNN_INTERVAL = 1
+CAMERA_ERROR_BACKOFF_SEC = 0.05
+FRAME_QUEUE_TIMEOUT_SEC = 0.1
+
+
 @dataclass
 class PipelineSnapshot:
+    """Immutable-style copy of the latest runtime state consumed by Streamlit."""
+
     signal: FrameSignal | None = None
     result: FatigueResult | None = None
     prediction: PredictionResult | None = None
@@ -42,7 +53,9 @@ class PipelineSnapshot:
 
 
 class ProfilingStats:
-    def __init__(self, max_samples: int = 200):
+    """Rolling min/avg/max profiler for live pipeline stages."""
+
+    def __init__(self, max_samples: int = PROFILE_SAMPLE_LIMIT):
         self.max_samples = max_samples
         self._samples: dict[str, list[float]] = {}
 
@@ -77,6 +90,8 @@ class ProfilingStats:
 
 
 class SharedState:
+    """Thread-safe handoff object between worker threads and Streamlit."""
+
     def __init__(self):
         self._lock = threading.Lock()
         self._snapshot = PipelineSnapshot()
@@ -117,6 +132,8 @@ class SharedState:
 
 
 class RealtimePipeline:
+    """Producer-consumer runtime for camera capture, inference, scoring, and alerts."""
+
     def __init__(
         self,
         cap: cv2.VideoCapture,
@@ -129,7 +146,7 @@ class RealtimePipeline:
         alert_manager: AlertManager,
         data_logger: DataLogger,
         shared_state: SharedState,
-        queue_size: int = 2,
+        queue_size: int = DEFAULT_QUEUE_SIZE,
     ):
         self.cap = cap
         self.session_id = session_id
@@ -160,6 +177,7 @@ class RealtimePipeline:
         self._min_safety = 100
 
     def start(self) -> None:
+        """Start camera producer and inference consumer threads."""
         now = time.perf_counter()
         self._capture_started_at = now
         self._inference_started_at = now
@@ -167,6 +185,7 @@ class RealtimePipeline:
         self.inference_thread.start()
 
     def stop(self, timeout: float = 2.0) -> None:
+        """Signal workers to stop and flush any buffered log events."""
         self.stop_event.set()
         self.capture_thread.join(timeout=timeout)
         self.inference_thread.join(timeout=timeout)
@@ -180,7 +199,7 @@ class RealtimePipeline:
             self.profiler.add("camera_capture", capture_ms)
             if not ok:
                 self.shared_state.update(error="Could not read from webcam.")
-                time.sleep(0.05)
+                time.sleep(CAMERA_ERROR_BACKOFF_SEC)
                 continue
             self._capture_count += 1
             self._put_latest(frame, time.perf_counter())
@@ -200,7 +219,7 @@ class RealtimePipeline:
     def _inference_loop(self) -> None:
         while not self.stop_event.is_set():
             try:
-                frame, captured_at = self.frame_queue.get(timeout=0.1)
+                frame, captured_at = self.frame_queue.get(timeout=FRAME_QUEUE_TIMEOUT_SEC)
             except queue.Empty:
                 continue
             loop_start = time.perf_counter()
@@ -255,11 +274,11 @@ class RealtimePipeline:
 
     def _apply_adaptive_cnn_schedule(self) -> None:
         level = self._current_result.risk_level if self._current_result else "Safe"
-        interval = 5
+        interval = SAFE_CNN_INTERVAL
         if level in {"Warning", "High Risk"}:
-            interval = 2
+            interval = ELEVATED_RISK_CNN_INTERVAL
         elif level == "Critical":
-            interval = 1
+            interval = CRITICAL_CNN_INTERVAL
         if hasattr(self.face_analyzer, "set_cnn_interval"):
             self.face_analyzer.set_cnn_interval(interval)
 

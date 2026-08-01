@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -11,8 +12,16 @@ from .ear_mar import LEFT_EYE, OUTER_MOUTH, RIGHT_EYE, compute_ear, compute_mar
 from .head_pose import HeadPoseEstimator
 
 
+LOGGER = logging.getLogger(__name__)
+DEFAULT_CNN_INTERVAL = 5
+DEBUG_CROP_FRAME_INTERVAL = 100
+EYE_CROP_PADDING_PX = 16
+
+
 @dataclass
 class FrameSignal:
+    """Per-frame perception output consumed by memory, scoring, alerts, and UI."""
+
     timestamp: float
     ear: float
     mar: float
@@ -34,6 +43,8 @@ class FrameSignal:
 
 
 class FaceAnalyzer:
+    """Extract facial geometry, head pose, eye crops, and CNN eye-state signals."""
+
     DEFAULT_CONFIG = {
         "ear_closed_threshold": 0.20,
         "mar_yawn_threshold": 0.60,
@@ -47,7 +58,7 @@ class FaceAnalyzer:
         self.frame_count = 0
         self.debug_crop_path = Path(self.config.get("debug_eye_crop_path", "logs/debug_eye_crop.jpg"))
         self._closure_started_at: float | None = None
-        self.cnn_interval = max(1, int(self.config.get("cnn_interval", 5)))
+        self.cnn_interval = max(1, int(self.config.get("cnn_interval", DEFAULT_CNN_INTERVAL)))
         self._last_awake_prob = 1.0
         self._last_sleepy_prob = 0.0
         self._last_confidence = 0.5
@@ -67,9 +78,11 @@ class FaceAnalyzer:
         )
 
     def set_cnn_interval(self, interval: int) -> None:
+        """Update how often the eye classifier runs while reusing the last prediction between calls."""
         self.cnn_interval = max(1, int(interval))
 
     def analyze_frame(self, frame: np.ndarray) -> FrameSignal | None:
+        """Analyze one BGR camera frame and return a structured signal if a face is visible."""
         import cv2
 
         self.frame_count += 1
@@ -94,10 +107,10 @@ class FaceAnalyzer:
         eye_crop = self._crop_eye_region(frame, landmarks)
         timings["eye_crop"] = (time.perf_counter() - stage_start) * 1000.0
         eye_crop_shape = tuple(eye_crop.shape) if eye_crop is not None and eye_crop.size else None
-        if self.frame_count % 100 == 0 and eye_crop_shape:
+        if self.frame_count % DEBUG_CROP_FRAME_INTERVAL == 0 and eye_crop_shape:
             self.debug_crop_path.parent.mkdir(parents=True, exist_ok=True)
             cv2.imwrite(str(self.debug_crop_path), eye_crop)
-            print(f"[DMS] Saved debug eye crop: {self.debug_crop_path} shape={eye_crop_shape}")
+            LOGGER.info("Saved debug eye crop: %s shape=%s", self.debug_crop_path, eye_crop_shape)
         awake_prob, sleepy_prob, confidence = (
             self._last_awake_prob,
             self._last_sleepy_prob,
@@ -157,7 +170,7 @@ class FaceAnalyzer:
         xs = [p[0] for p in points]
         ys = [p[1] for p in points]
         h, w = frame.shape[:2]
-        pad = 16
+        pad = EYE_CROP_PADDING_PX
         x1, x2 = max(0, int(min(xs)) - pad), min(w, int(max(xs)) + pad)
         y1, y2 = max(0, int(min(ys)) - pad), min(h, int(max(ys)) + pad)
         return frame[y1:y2, x1:x2]

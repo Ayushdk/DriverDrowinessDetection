@@ -10,8 +10,14 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 
+DEFAULT_FLUSH_INTERVAL_SEC = 5.0
+DEFAULT_MAX_BUFFER_SIZE = 10
+
+
 @dataclass
 class LogEvent:
+    """Single alert/event row written to the CSV event log."""
+
     timestamp: float
     session_id: str
     event_type: str
@@ -29,6 +35,8 @@ class LogEvent:
 
 @dataclass
 class SessionSummary:
+    """Session-level aggregate stored in SQLite and used for PDF reports."""
+
     session_id: str
     start_time: float
     end_time: float
@@ -43,6 +51,8 @@ class SessionSummary:
 
 
 class DataLogger:
+    """Buffered CSV event logger plus SQLite session-summary writer."""
+
     EVENT_COLUMNS = [
         "timestamp",
         "session_id",
@@ -74,21 +84,24 @@ class DataLogger:
         self.session_id = ""
         self.start_time = 0.0
         self._buffer: list[LogEvent] = []
-        self.flush_interval_sec = 5.0
-        self.max_buffer_size = 10
+        self.flush_interval_sec = DEFAULT_FLUSH_INTERVAL_SEC
+        self.max_buffer_size = DEFAULT_MAX_BUFFER_SIZE
         self._last_flush = time.time()
 
     def start_session(self) -> str:
+        """Create a new session identifier and record its start time."""
         self.session_id = str(uuid.uuid4())
         self.start_time = time.time()
         return self.session_id
 
     def log_event(self, event: LogEvent) -> None:
+        """Buffer an event and flush when the configured policy says to persist it."""
         self._buffer.append(event)
         if len(self._buffer) >= self.max_buffer_size or time.time() - self._last_flush >= self.flush_interval_sec:
             self.flush()
 
     def flush(self) -> None:
+        """Write buffered CSV events to disk."""
         if not self._buffer:
             return
         try:
@@ -103,6 +116,7 @@ class DataLogger:
             print(f"DataLogger CSV write error: {exc}", file=sys.stderr)
 
     def end_session(self, summary: SessionSummary) -> None:
+        """Persist the session summary after flushing pending event rows."""
         self.flush()
         try:
             with sqlite3.connect(self.db_path) as conn:
@@ -132,6 +146,7 @@ class DataLogger:
             print(f"DataLogger SQLite write error: {exc}", file=sys.stderr)
 
     def close(self) -> None:
+        """Flush and close the CSV handle."""
         try:
             self.flush()
             self.csv_file.close()
